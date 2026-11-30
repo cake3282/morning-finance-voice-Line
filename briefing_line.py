@@ -91,11 +91,22 @@ def fetch_balanced_headlines() -> str:
     return digest
 
 
-def clean_script_for_weekend(text: str, is_weekend: bool) -> str:
-    if not is_weekend:
+def clean_script_for_weekend(text: str, is_saturday: bool) -> str:
+    if not is_saturday:
         return text
     cleaned = re.sub(r"(今日|今天)(台股|美股|股市)?(即將|準備)?(開盤|盤前)", "本週市場", text)
     return cleaned
+
+
+def get_etf_rotation_hint(now_tw: datetime) -> str:
+    etf_themes = [
+        "今天尾聲可優先輪替介紹大盤市值與科技型 ETF，例如 0050、0052 或 00406A、00403A 等，避免只講傳統高股息。",
+        "今天尾聲可優先輪替介紹半導體與 AI 科技主題 ETF，例如 00891、0052 或主動/科技型標的，避免每次都重複 00919 和 0056。",
+        "今天尾聲可輪替介紹不同類型的高股息或策略型 ETF，例如 00878、00929，或搭配 00406A、0050 等，刻意避開每次都講 00919 和 0056。",
+        "今天尾聲可混搭介紹市值型與主題型 ETF，例如 0050、00891 或 00403A 等，讓聽眾每天聽到不同的 ETF 觀察視角。",
+    ]
+    idx = now_tw.timetuple().tm_yday % len(etf_themes)
+    return etf_themes[idx]
 
 
 def call_gemini_rest(model_name: str, prompt: str, timeout_sec: int = 45) -> str:
@@ -128,9 +139,10 @@ def generate_script(news_digest: str, now_tw: datetime) -> str:
     weekday_map = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
     today_str = now_tw.strftime("%Y年%m月%d日")
     weekday_str = weekday_map[now_tw.weekday()]
-    is_weekend = now_tw.weekday() >= 5
+    is_saturday = now_tw.weekday() == 5
+    etf_hint = get_etf_rotation_hint(now_tw)
 
-    if is_weekend:
+    if is_saturday:
         mode_instruction = (
             f"今天是 {today_str}（{weekday_str}），屬於週末休市日，台股與美股今天不開盤。"
             "請以「本週台美股市場回顧」與「下週觀察重點」為主，內部篇幅分配約美股 30%、台股 70%。"
@@ -151,8 +163,8 @@ def generate_script(news_digest: str, now_tw: datetime) -> str:
 撰寫風格與結構要求：
 1. **開場與結尾精簡**：開頭一句話問候早安並點出今天是 {today_str} {weekday_str}，直接進入市場焦點，不要冗長開場；結尾簡短提醒留意波動與風險、祝投資順利即可。
 2. **內部篇幅比例與台股重點**：內部撰寫時美股占約三成篇幅、台股占約七成篇幅，但**播報稿中嚴禁提到「百分之三十」「百分之七十」「三成」「七成」或「比例」「比重」等字眼**，直接自然銜接美股與台股內容即可。美股部分圍繞隔夜股市、人工智慧晶片或重點科技企業動態；台股部分結合盤前氣氛與產業訊號，並務實說明接下來可關注的產業方向（例如半導體先進製程與封測、AI伺服器與散熱、機器人與自動化設備等）以及市場常留意的代表性個股（如台積電、聯發科、鴻海、廣達、台達電或機器人與自動化相關供應鏈），語氣客觀務實，不講不切實際的保證或誇大預測。
-3. **尾聲熱門 ETF 參考**：在播報尾聲（結尾前），順暢帶入幾支市場討論度高的台股 ETF 當作配置參考，說明投資人在市場震盪時可依個人風險偏好作為現金流或市值布局的參考，簡短 2 到 3 句話帶過即可。
-4. **事實依據與口語化**：新聞事件與數字請依據提供的標題與摘要脈絡撰寫，勿自行捏造新聞數據；使用自然口語與完整句子，避免 Markdown 星號、條列符號或難唸縮寫，英文與數字代號請附上好唸的中文口訣或完整稱呼（例如輝達、特斯拉、博通、美光、標普五百、那斯達克、零零九一九、零零五六）。
+3. **尾聲熱門 ETF 常換股參考**：在播報尾聲（結尾前），順暢帶入幾支台股 ETF 當作觀察參考，**必須常換股，不要每次都只提 00919 和 0056**。{etf_hint} 說明投資人可依自身風險偏好與資產配置需求作為參考，簡短 2 到 3 句話帶過即可，不作報酬保證。
+4. **事實依據與口語化**：新聞事件與數字請依據提供的標題與摘要脈絡撰寫，勿自行捏造新聞數據；使用自然口語與完整句子，避免 Markdown 星號、條列符號或難唸縮寫，英文與數字代號請附上好唸的中文口訣或完整稱呼（例如輝達、特斯拉、博通、美光、標普五百、那斯達克、零零五零、零零八七八、零零八九一）。
 
 近期財經新聞與摘要：
 {news_digest}
@@ -165,7 +177,7 @@ def generate_script(news_digest: str, now_tw: datetime) -> str:
                 log(f"嘗試模型 {model_name}（第 {attempt + 1} 次）...")
                 raw_text = call_gemini_rest(model_name, prompt, timeout_sec=45)
                 log(f"模型 {model_name} 成功產稿！")
-                return clean_script_for_weekend(raw_text, is_weekend)
+                return clean_script_for_weekend(raw_text, is_saturday)
             except Exception as e:
                 log(f"模型 {model_name} 失敗: {type(e).__name__}: {e}")
                 time.sleep(5)
@@ -216,6 +228,10 @@ def send_line(text: str, audio_url: str = "") -> None:
 
 def main() -> None:
     now_tw = datetime.now(ZoneInfo("Asia/Taipei"))
+    if now_tw.weekday() == 6:
+        log("今天是星期日，依設定不發送晨報，流程結束。")
+        return
+
     news_digest = fetch_balanced_headlines()
     script = generate_script(news_digest, now_tw)
 
