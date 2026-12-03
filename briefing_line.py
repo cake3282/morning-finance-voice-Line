@@ -19,7 +19,7 @@ US_RSS_FEEDS = [
 ]
 
 TW_RSS_FEEDS = [
-    "https://news.google.com/rss/search?q=%E5%8F%B0%E8%82%A1+%E5%8D%8A%E5%B0%8E%E9%AB%94+%E6%A9%9F%E5%99%A8%E4%BA%BA+%E7%B6%93%E6%BF%9F+when:2d&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+    "https://news.google.com/rss/search?q=%E5%8F%B0%E8%82%A1+%E5%8D%8A%E5%B0%8E%E9%AB%94+%E7%94%9F%E6%B4%BB+%E7%B6%93%E6%BF%9F+%E7%A9%8D%E9%AB%94%E9%9B%BB%E8%B7%AF+when:2d&hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
 ]
 
 HEADERS = {
@@ -41,7 +41,7 @@ def clean_html_text(raw_html: str) -> str:
     return text
 
 
-def fetch_category_headlines(feeds: list, limit: int = 5, summary_max_len: int = 150) -> list:
+def fetch_category_headlines(feeds: list, limit: int = 10, summary_max_len: int = 150) -> list:
     items = []
     seen_titles = set()
 
@@ -82,9 +82,9 @@ def fetch_category_headlines(feeds: list, limit: int = 5, summary_max_len: int =
 
 
 def fetch_balanced_headlines() -> str:
-    log("開始抓取 RSS 新聞（美股 3 則、台股 7 則）...")
-    us_items = fetch_category_headlines(US_RSS_FEEDS, limit=3)
-    tw_items = fetch_category_headlines(TW_RSS_FEEDS, limit=7)
+    log("開始抓取 RSS 新聞（美股 8 則、台股 12 則，共 20 則）...")
+    us_items = fetch_category_headlines(US_RSS_FEEDS, limit=8)
+    tw_items = fetch_category_headlines(TW_RSS_FEEDS, limit=12)
 
     digest = "【美股重點新聞】\n" + "\n".join(us_items) + "\n\n【台股重點新聞】\n" + "\n".join(tw_items)
     log(f"新聞抓取完成：美股 {len(us_items)} 則，台股 {len(tw_items)} 則。")
@@ -96,17 +96,6 @@ def clean_script_for_weekend(text: str, is_saturday: bool) -> str:
         return text
     cleaned = re.sub(r"(今日|今天)(台股|美股|股市)?(即將|準備)?(開盤|盤前)", "本週市場", text)
     return cleaned
-
-
-def get_etf_rotation_hint(now_tw: datetime) -> str:
-    etf_themes = [
-        "今天尾聲可優先輪替介紹大盤市值與科技型 ETF，例如 0050、0052 或 00406A、00403A 等，避免只講傳統高股息。",
-        "今天尾聲可優先輪替介紹半導體與 AI 科技主題 ETF，例如 00891、0052 或主動/科技型標的，避免每次都重複 00919 和 0056。",
-        "今天尾聲可輪替介紹不同類型的高股息或策略型 ETF，例如 00878、00929，或搭配 00406A、0050 等，刻意避開每次都講 00919 和 0056。",
-        "今天尾聲可混搭介紹市值型與主題型 ETF，例如 0050、00891 或 00403A 等，讓聽眾每天聽到不同的 ETF 觀察視角。",
-    ]
-    idx = now_tw.timetuple().tm_yday % len(etf_themes)
-    return etf_themes[idx]
 
 
 def call_gemini_rest(model_name: str, prompt: str, timeout_sec: int = 45) -> str:
@@ -135,36 +124,36 @@ def call_gemini_rest(model_name: str, prompt: str, timeout_sec: int = 45) -> str
 
 
 def generate_script(news_digest: str, now_tw: datetime) -> str:
-    log("開始呼叫 Gemini 生成晨報稿...")
+    log("開始呼叫 Gemini 生成白話晨報稿...")
     weekday_map = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
     today_str = now_tw.strftime("%Y年%m月%d日")
     weekday_str = weekday_map[now_tw.weekday()]
     is_saturday = now_tw.weekday() == 5
-    etf_hint = get_etf_rotation_hint(now_tw)
 
     if is_saturday:
         mode_instruction = (
             f"今天是 {today_str}（{weekday_str}），屬於週末休市日，台股與美股今天不開盤。"
-            "請以「本週台美股市場回顧」與「下週觀察重點」為主，內部篇幅分配約美股 30%、台股 70%。"
+            "請以「本週台美股重大財經動態回顧」與「下週大眾需注意的市場焦點」為主。"
             "嚴格禁止說「今天開盤」、「盤前觀察」或把過去日期當成今天。"
         )
     else:
         mode_instruction = (
             f"今天是 {today_str}（{weekday_str}），屬於交易日早晨。"
-            "內部篇幅分配約美股 30%、台股 70%：前半段簡要帶過隔夜美股與科技焦點；"
-            "後半段著重台股盤前觀察、產業趨勢與可留意的產業方向及代表性個股。"
+            "請從美股到台股，順暢整理出今天最值得關注的財經與產業動態。"
         )
 
     prompt = f"""
-你是每天早上七點播報的財經主播。現在時間是台灣時間 {today_str}（{weekday_str}）。
+你是每天早上七點播報的財經生活主播。現在時間是台灣時間 {today_str}（{weekday_str}）。
 {mode_instruction}
 
-請根據以下財經新聞標題與摘要，寫一份約 700 到 800 字（朗讀時間約 3 分鐘）的繁體中文晨報口語稿。
-撰寫風格與結構要求：
-1. **開場與結尾精簡**：開頭一句話問候早安並點出今天是 {today_str} {weekday_str}，直接進入市場焦點，不要冗長開場；結尾簡短提醒留意波動與風險、祝投資順利即可。
-2. **內部篇幅比例與台股重點**：內部撰寫時美股占約三成篇幅、台股占約七成篇幅，但**播報稿中嚴禁提到「百分之三十」「百分之七十」「三成」「七成」或「比例」「比重」等字眼**，直接自然銜接美股與台股內容即可。美股部分圍繞隔夜股市、人工智慧晶片或重點科技企業動態；台股部分結合盤前氣氛與產業訊號，並務實說明接下來可關注的產業方向（例如半導體先進製程與封測、AI伺服器與散熱、機器人與自動化設備等）以及市場常留意的代表性個股（如台積電、聯發科、鴻海、廣達、台達電或機器人與自動化相關供應鏈），語氣客觀務實，不講不切實際的保證或誇大預測。
-3. **尾聲熱門 ETF 常換股參考**：在播報尾聲（結尾前），順暢帶入幾支台股 ETF 當作觀察參考，**必須常換股，不要每次都只提 00919 和 0056**。{etf_hint} 說明投資人可依自身風險偏好與資產配置需求作為參考，簡短 2 到 3 句話帶過即可，不作報酬保證。
-4. **事實依據與口語化**：新聞事件與數字請依據提供的標題與摘要脈絡撰寫，勿自行捏造新聞數據；使用自然口語與完整句子，避免 Markdown 星號、條列符號或難唸縮寫，英文與數字代號請附上好唸的中文口訣或完整稱呼（例如輝達、特斯拉、博通、美光、標普五百、那斯達克、零零五零、零零八七八、零零八九一）。
+請根據以下提供的大約 20 則財經新聞標題與摘要，篩選出最重要、對一般大眾最有關聯的訊息，寫一份約 700 到 800 字（朗讀時間約 3 分鐘）的繁體中文口語晨報稿。
+
+撰寫風格與嚴格要求：
+1. **開場與結尾精簡**：開頭一句話問候早安並點出今天是 {today_str} {weekday_str}，直接進入重點；結尾簡短提醒保持理性與留意風險、祝生活順心即可。
+2. **通俗易懂、轉譯專業術語**：用最白話、一般人聽得懂的語言播報。避免死板的財經數據堆疊，將「先進封裝、營收年增率、貨幣政策」等專業詞彙，轉譯成大眾聽得懂的實際影響（例如：「訂單非常旺盛」、「產品賣得很好」、「消費需求回溫」）。
+3. **嚴禁推薦股票或 ETF**：**絕對不要進行任何個股推薦、成分股分析或 ETF 標的推薦**，也不要每次都唸出一串固定的股票或 ETF 代碼。單純客觀說明發生的財經大事與產業趨勢即可。
+4. **隱藏篇幅比例字眼**：播報稿中**嚴禁提到「百分之三十」「百分之七十」「三成」「七成」或「比例」「比重」等字眼**，直接順暢銜接美股動態與台灣在地財經話題。
+5. **口語化與朗讀順暢**：使用自然口語與完整句子，避免 Markdown 星號、條列符號或難唸縮寫。英文與數字代號請附上好唸的中文口訣或完整稱呼（例如輝達、特斯拉、博通、美光、標普五百、那斯達克）。
 
 近期財經新聞與摘要：
 {news_digest}
