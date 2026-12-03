@@ -1,8 +1,6 @@
 name: Daily Morning Finance Briefing (LINE)
 
 on:
-  schedule:
-    - cron: '0 16 * * *'  # UTC 22:00 = 台灣時間 06:00
   workflow_dispatch:
 
 jobs:
